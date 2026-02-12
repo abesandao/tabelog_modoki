@@ -1,65 +1,101 @@
-import Image from "next/image";
+"use client";
 
-export default function Home() {
+import { useCallback, useState } from "react";
+import { useRouter } from "next/navigation";
+import { motion } from "framer-motion";
+import Header from "@/components/Header";
+import PhotoUploadArea from "@/components/PhotoUploadArea";
+import StoreInputForm from "@/components/StoreInputForm";
+import RecentPosts from "@/components/RecentPosts";
+import BottomNav from "@/components/BottomNav";
+import { useUpload } from "@/contexts/UploadContext";
+import { useJob } from "@/contexts/JobContext";
+import { useStoreInput } from "@/contexts/StoreInputContext";
+import { uploadImage } from "@/lib/api";
+
+export default function DashboardPage() {
+  const router = useRouter();
+  const { setUploadedImage } = useUpload();
+  const { setJob } = useJob();
+  const { storeInput } = useStoreInput();
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [isStarting, setIsStarting] = useState(false);
+
+  const handleUpload = useCallback(
+    async (file: File) => {
+      setUploadError(null);
+      setIsStarting(true);
+      try {
+        const { job_id } = await uploadImage(file);
+        setUploadedImage(file);
+        setJob(job_id);
+        router.push("/analyze");
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : "";
+        setUploadError(
+          msg.includes("Failed to fetch") || msg.includes("NetworkError")
+            ? "バックエンドに接続できません。バックエンドが起動しているか確認してください。（uvicorn main:app --reload --port 8001）"
+            : "アップロードに失敗しました。もう一度お試しください。"
+        );
+      } finally {
+        setIsStarting(false);
+      }
+    },
+    [router, setUploadedImage, setJob]
+  );
+
+  const canStart = selectedFile && storeInput.storeName.trim().length > 0;
+  const isProcessing = isStarting;
+
+  const handleStart = useCallback(() => {
+    if (!selectedFile || !canStart || isProcessing) return;
+    handleUpload(selectedFile);
+  }, [selectedFile, canStart, isProcessing, handleUpload]);
+
   return (
-    <div className="flex min-h-screen items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex min-h-screen w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the page.tsx file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
-        </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={16}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
+    <div className="min-h-screen pb-20 flex flex-col">
+      <Header />
+      <main className="flex-1">
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          transition={{ duration: 0.4 }}
+        >
+          {uploadError && (
+            <div className="mx-4 mt-4 p-4 bg-red-100 text-red-700 rounded-xl">
+              {uploadError}
+            </div>
+          )}
+          <PhotoUploadArea
+            onUpload={handleUpload}
+            deferUpload
+            onFileSelect={setSelectedFile}
+            selectedFile={selectedFile}
+          />
+          <StoreInputForm />
+          {selectedFile && (
+            <div className="px-4 pb-4">
+              <motion.button
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                onClick={handleStart}
+                disabled={!canStart || isProcessing}
+                className="w-full py-4 rounded-xl bg-[var(--primary)] text-white font-semibold text-lg min-h-[48px] touch-manipulation disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {isProcessing ? "生成を開始しています…" : "生成開始"}
+              </motion.button>
+              {!storeInput.storeName.trim() && (
+                <p className="mt-2 text-sm text-[var(--secondary)] text-center">
+                  店の名前を入力してください
+                </p>
+              )}
+            </div>
+          )}
+          <RecentPosts />
+        </motion.div>
       </main>
+      <BottomNav />
     </div>
   );
 }
